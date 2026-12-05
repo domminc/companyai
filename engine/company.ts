@@ -44,6 +44,7 @@ import {
   workplaceContext,
 } from "./prompts";
 import { officeKind, officeText } from "./office";
+import { legacyKind, legacyText } from "./office-legacy";
 import { type FileStore, isTextual, MAX_FILE_BYTES, mediaKind, safeName } from "./files";
 import { MemoryStore, type Store } from "./store";
 import {
@@ -931,10 +932,10 @@ export class Company {
     let bytes = MAX_PROMPT_MEDIA_BYTES;
     for (const ref of refs) {
       const visual = mediaKind(ref.name, ref.contentType);
-      const office = officeKind(ref.name);
+      const office = officeKind(ref.name) ?? legacyKind(ref.name);
       const textual = isTextual(ref.name, ref.contentType) || !!office;
       if (!textual && !visual) {
-        attachments.push({ name: ref.name, note: "읽을 수 없는 형식입니다. 텍스트·Word·Excel·PowerPoint·이미지(PNG/JPG/GIF/WEBP)·PDF만 읽을 수 있으니 그렇게 바꿔 달라고 요청하세요" });
+        attachments.push({ name: ref.name, note: "읽을 수 없는 형식입니다. 텍스트·한글(hwp/hwpx)·Word·Excel·PowerPoint·이미지(PNG/JPG/GIF/WEBP)·PDF만 읽을 수 있다고 알려 주세요" });
         continue;
       }
       if (!textual && agent.runtime.kind !== "claude") {
@@ -967,7 +968,7 @@ export class Company {
       }
       let text: string;
       try {
-        text = office ? await officeText(ref.name, file.data) : new TextDecoder().decode(file.data);
+        text = legacyKind(ref.name) ? await legacyText(ref.name, file.data) : office ? await officeText(ref.name, file.data) : new TextDecoder().decode(file.data);
       } catch {
         attachments.push({ name: ref.name, note: "파일이 손상되었거나 암호가 걸려 있어 읽지 못했습니다" });
         continue;

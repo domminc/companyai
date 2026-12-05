@@ -90,7 +90,7 @@ test("pictures and PDFs reach a Claude employee as media; unreadable formats are
   const task = company.createTask({ title: "검토" });
   await company.addAttachment(task.id, { name: "계약서.pdf", contentType: "application/pdf", data: bytes("%PDF-1.7") });
   await company.addAttachment(task.id, { name: "photo.JPG", contentType: "application/octet-stream", data: new Uint8Array([255, 216, 255]) });
-  await company.addAttachment(task.id, { name: "보고서.hwp", contentType: "application/x-hwp", data: bytes("HWP") });
+  await company.addAttachment(task.id, { name: "자료.zip", contentType: "application/zip", data: bytes("PK") });
   await company.addAttachment(task.id, { name: "깨진.xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data: bytes("PK") });
   company.updateTask(task.id, { assigneeId: agent.id });
   await company.settle();
@@ -99,7 +99,7 @@ test("pictures and PDFs reach a Claude employee as media; unreadable formats are
     ["계약서.pdf", "pdf", "application/pdf"],
     ["photo.JPG", "image", "image/jpeg"],
   ]);
-  assert.match(call.prompt, /- 보고서\.hwp \(읽을 수 없는 형식/);
+  assert.match(call.prompt, /- 자료\.zip \(읽을 수 없는 형식/);
   assert.match(call.prompt, /- 깨진\.xlsx \(파일이 손상되었거나/);
   assert.ok(!isTextual("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "office types are not text");
 });
@@ -153,4 +153,32 @@ test("Word, Excel and PowerPoint files are read as text", async () => {
   company.updateTask(task.id, { assigneeId: agent.id });
   await company.settle();
   assert.match(llm.calls.at(-1)!.prompt, /<file name="매출.xlsx">\n\[시트: 매출\]\n월\t금액/);
+});
+
+test("한글 (.hwp, .hwpx) and old Word, Excel and PowerPoint files (.doc, .xls, .ppt) are read as text", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { officeText } = await import("./office");
+  const { legacyText } = await import("./office-legacy");
+  const load = async (f: string) => new Uint8Array(await readFile(new URL(`./testing/fixtures/${f}`, import.meta.url).pathname));
+
+  const hwp = await legacyText("a.hwp", await load("sample.hwp"));
+  assert.ok(hwp.startsWith("회의록\n일시\t12월 5일\n장소: 본사\n\n결정 사항 가가"), hwp.slice(0, 60));
+  assert.ok(hwp.endsWith("가".repeat(50)) && hwp.length > 2100, "a long paragraph (extended record size) is whole");
+  assert.equal(await officeText("a.hwpx", await load("sample.hwpx")), "출장 보고서\n일시:\t12월 5일 & 6일\n장소: 제주\n항목\n비용 30,000원");
+  assert.equal(await legacyText("a.doc", await load("sample.doc")), "분기 보고서\n매출은 1,200만원 & 이익 <30%>입니다.\n항목\t값");
+  assert.equal(await legacyText("a.ppt", await load("sample.ppt")), "[슬라이드 1]\n신제품 출시\n12월 20일 & launch\n\n[슬라이드 2]\n일정\n1월 준비\n2월 판매");
+  const xls = await legacyText("a.xls", await load("sample.xls"));
+  assert.ok(xls.startsWith("[시트: 매출]\n월\t금액\t날짜\t비율\n1월\t1200\t2026-12-05\t0.25\n2월\t1234.5\t2026-01-02 13:30\t2434.5\n\n[시트: 비용]\n임대료\t300.5\tTRUE\n"), xls.slice(0, 120));
+  assert.ok(xls.endsWith(`항목119 ${"나".repeat(60)}\t119`), "strings that continue across records are whole");
+  await assert.rejects(legacyText("a.hwp", bytes("not a compound file")));
+
+  const llm = new ScriptedLLM(() => "done");
+  const { company, agent } = await withFiles(llm);
+  const task = company.createTask({ title: "회의록 검토" });
+  await company.addAttachment(task.id, { name: "회의록.hwp", contentType: "application/x-hwp", data: await load("sample.hwp") });
+  await company.addAttachment(task.id, { name: "깨진.hwp", contentType: "application/x-hwp", data: bytes("HWP") });
+  company.updateTask(task.id, { assigneeId: agent.id });
+  await company.settle();
+  assert.match(llm.calls.at(-1)!.prompt, /<file name="회의록.hwp">\n회의록\n일시\t12월 5일/);
+  assert.match(llm.calls.at(-1)!.prompt, /- 깨진\.hwp \(파일이 손상되었거나/);
 });

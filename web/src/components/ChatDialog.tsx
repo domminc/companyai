@@ -143,7 +143,7 @@ export function ChatDialog({ agentId, state, onClose }: { agentId: string; state
           {features.files && (
             <>
               <input ref={picker} type="file" multiple hidden onChange={(e) => (setFiles([...files, ...(e.target.files ?? [])].slice(0, 5)), (e.target.value = ""))} />
-              <button className="btn" title="파일 첨부 (텍스트·이미지·PDF)" aria-label="파일 첨부" disabled={!!thread?.replying} onClick={() => picker.current?.click()}>
+              <button className="btn" title="파일 첨부 (한글·Word·Excel·PowerPoint·PDF·이미지·텍스트)" aria-label="파일 첨부" disabled={!!thread?.replying} onClick={() => picker.current?.click()}>
                 📎
               </button>
             </>

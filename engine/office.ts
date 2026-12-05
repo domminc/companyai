@@ -1,14 +1,14 @@
 /**
- * Plain text out of Word, PowerPoint and Excel files (.docx, .pptx, .xlsx), so employees can read
+ * Plain text out of Word, PowerPoint, Excel and 한글 files (.docx, .pptx, .xlsx, .hwpx), so employees can read
  * them. These are zip archives of XML; this reads the zip directory, inflates the parts it needs
  * and drops the markup. Formatting, pictures and charts are lost: it is the words and numbers.
  */
 
 const MAX_ENTRY_BYTES = 30 * 1024 * 1024;
 
-export function officeKind(name: string): "docx" | "pptx" | "xlsx" | null {
+export function officeKind(name: string): "docx" | "pptx" | "xlsx" | "hwpx" | null {
   const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  return ext === "docx" || ext === "pptx" || ext === "xlsx" ? ext : null;
+  return ext === "docx" || ext === "pptx" || ext === "xlsx" || ext === "hwpx" ? ext : null;
 }
 
 interface Entry {
@@ -154,6 +154,19 @@ export async function officeText(name: string, data: Uint8Array): Promise<string
     const doc = entries.find((e) => e.name === "word/document.xml");
     if (!doc) throw new Error("no document in the file");
     return textOfXml(await readEntry(data, doc), /<\/w:p>/g);
+  }
+  if (kind === "hwpx") {
+    const sections = entries.filter((e) => /^Contents\/section\d+\.xml$/i.test(e.name)).sort(numbered("section"));
+    if (!sections.length) throw new Error("no sections in the file");
+    let out = "";
+    for (const section of sections) {
+      // Text lives in <hp:t>; a closing </hp:p> ends a paragraph (tables nest paragraphs in cells).
+      for (const m of (await readEntry(data, section)).matchAll(/<hp:t(?:\s[^>]*)?>([\s\S]*?)<\/hp:t>|<\/hp:p>/g)) {
+        if (m[1] === undefined) out += "\n";
+        else out += unescapeXml(m[1].replace(/<hp:tab\b[^>]*\/>/g, "\t").replace(/<hp:lineBreak\b[^>]*\/>/g, "\n").replace(/<[^>]+>/g, ""));
+      }
+    }
+    return out.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   }
   if (kind === "pptx") {
     const slides = entries.filter((e) => /^ppt\/slides\/slide\d+\.xml$/.test(e.name)).sort(numbered("slide"));
