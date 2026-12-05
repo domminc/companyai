@@ -16,7 +16,7 @@ import {
   type KanbanCard,
   type KanbanCardDetail,
 } from "./hermes-ops";
-import { DEFAULT_MODEL, describeError, type LLM } from "./llm";
+import { DEFAULT_MODEL, describeError, type LLM, type PromptMedia } from "./llm";
 import {
   findMentions,
   inChunks,
@@ -43,7 +43,8 @@ import {
   taskPrompt,
   workplaceContext,
 } from "./prompts";
-import { type FileStore, isTextual, MAX_FILE_BYTES, safeName } from "./files";
+import { officeKind, officeText } from "./office";
+import { type FileStore, isTextual, MAX_FILE_BYTES, mediaKind, safeName } from "./files";
 import { MemoryStore, type Store } from "./store";
 import {
   AGENT_TOOLS,
@@ -73,6 +74,12 @@ const MAX_ATTACHMENTS = 10;
 /** How much of one text attachment, and of all of them, goes into an agent's prompt. */
 const MAX_PROMPT_FILE_CHARS = 60_000;
 const MAX_PROMPT_FILE_CHARS_TOTAL = 150_000;
+/** Claude takes pictures up to 5MB each; all pictures and PDFs of one turn stay under this. */
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_PROMPT_MEDIA_BYTES = 20 * 1024 * 1024;
+const MAX_CHAT_FILES_PER_MESSAGE = 5;
+/** How many of a conversation's most recent files the employee keeps seeing. */
+const MAX_CHAT_FILES_IN_PROMPT = 8;
 /** Parallel polls per meeting step; Hermes rejects runs above its concurrency cap. */
 const MAX_CONCURRENT_POLLS = 4;
 
@@ -733,6 +740,7 @@ export class Company {
       }
     }
     if (this.state.chats.some((c) => c.agentId === agentId)) {
+      this.deleteFiles(this.state.chats.filter((c) => c.agentId === agentId).flatMap((c) => c.messages.flatMap((m) => m.attachments ?? [])));
       this.state.chats = this.state.chats.filter((c) => c.agentId !== agentId);
       this.emit({ type: "chat.cleared", agentId });
     }
@@ -912,35 +920,72 @@ export class Company {
     await files.delete(ref.key);
   }
 
-  /** The attachments an agent gets: text files in full (within limits), the rest by name. */
-  private async attachmentsForPrompt(task: Task): Promise<AttachmentForPrompt[]> {
-    const out: AttachmentForPrompt[] = [];
-    let budget = MAX_PROMPT_FILE_CHARS_TOTAL;
-    for (const ref of task.attachments ?? []) {
-      if (!isTextual(ref.name, ref.contentType)) {
-        out.push({ name: ref.name, note: "텍스트가 아니라 내용은 포함하지 않았습니다" });
+  /**
+   * The attachments an agent gets: text files in full (within limits); pictures and PDFs as
+   * media for Claude employees (Hermes takes text only); everything else by name with the reason.
+   */
+  private async attachmentsForPrompt(refs: FileRef[], agent: Agent): Promise<{ attachments: AttachmentForPrompt[]; media: PromptMedia[] }> {
+    const attachments: AttachmentForPrompt[] = [];
+    const media: PromptMedia[] = [];
+    let chars = MAX_PROMPT_FILE_CHARS_TOTAL;
+    let bytes = MAX_PROMPT_MEDIA_BYTES;
+    for (const ref of refs) {
+      const visual = mediaKind(ref.name, ref.contentType);
+      const office = officeKind(ref.name);
+      const textual = isTextual(ref.name, ref.contentType) || !!office;
+      if (!textual && !visual) {
+        attachments.push({ name: ref.name, note: "읽을 수 없는 형식입니다. 텍스트·Word·Excel·PowerPoint·이미지(PNG/JPG/GIF/WEBP)·PDF만 읽을 수 있으니 그렇게 바꿔 달라고 요청하세요" });
         continue;
       }
-      try {
-        const file = await this.files?.get(ref.key);
-        if (!file) {
-          out.push({ name: ref.name, note: "파일을 불러오지 못했습니다" });
-          continue;
-        }
-        let text = new TextDecoder().decode(file.data);
-        const cap = Math.min(MAX_PROMPT_FILE_CHARS, budget);
-        if (cap <= 0) {
-          out.push({ name: ref.name, note: "분량 제한으로 내용을 포함하지 않았습니다" });
-          continue;
-        }
-        if (text.length > cap) text = `${text.slice(0, cap)}\n…(분량 제한으로 여기까지만 전달됨)`;
-        budget -= text.length;
-        out.push({ name: ref.name, text });
-      } catch {
-        out.push({ name: ref.name, note: "파일을 불러오지 못했습니다" });
+      if (!textual && agent.runtime.kind !== "claude") {
+        attachments.push({ name: ref.name, note: "이미지·PDF는 Hermes 직원에게 전달되지 않습니다. 내용을 볼 수 없다고 솔직하게 말하세요" });
+        continue;
       }
+      if (!textual && visual!.kind === "image" && ref.size > MAX_IMAGE_BYTES) {
+        attachments.push({ name: ref.name, note: "이미지가 5MB를 넘어 전달되지 않았습니다" });
+        continue;
+      }
+      if (!textual && ref.size > bytes) {
+        attachments.push({ name: ref.name, note: "분량 제한으로 전달되지 않았습니다" });
+        continue;
+      }
+      let file: { data: Uint8Array } | null = null;
+      try {
+        file = (await this.files?.get(ref.key)) ?? null;
+      } catch {
+        file = null;
+      }
+      if (!file) {
+        attachments.push({ name: ref.name, note: "파일을 불러오지 못했습니다" });
+        continue;
+      }
+      if (!textual) {
+        bytes -= file.data.byteLength;
+        media.push({ name: ref.name, kind: visual!.kind, mediaType: visual!.mediaType, data: file.data });
+        attachments.push({ name: ref.name, note: visual!.kind === "image" ? "이미지로 함께 전달됨" : "PDF 문서로 함께 전달됨" });
+        continue;
+      }
+      let text: string;
+      try {
+        text = office ? await officeText(ref.name, file.data) : new TextDecoder().decode(file.data);
+      } catch {
+        attachments.push({ name: ref.name, note: "파일이 손상되었거나 암호가 걸려 있어 읽지 못했습니다" });
+        continue;
+      }
+      if (office && !text) {
+        attachments.push({ name: ref.name, note: "문서에 글자가 없습니다 (그림만 있는 문서일 수 있습니다)" });
+        continue;
+      }
+      const cap = Math.min(MAX_PROMPT_FILE_CHARS, chars);
+      if (cap <= 0) {
+        attachments.push({ name: ref.name, note: "분량 제한으로 내용을 포함하지 않았습니다" });
+        continue;
+      }
+      if (text.length > cap) text = `${text.slice(0, cap)}\n…(분량 제한으로 여기까지만 전달됨)`;
+      chars -= text.length;
+      attachments.push({ name: ref.name, text });
     }
-    return out;
+    return { attachments, media };
   }
 
   /** 대표 signs off (or sends back) a task waiting in review. */
@@ -996,9 +1041,9 @@ export class Company {
   // ------------------------------------------------------------------- chat
 
   /** 대표 says something to one employee; the reply streams in as chat events. */
-  chat(agentId: string, content: string): ChatThread {
+  chat(agentId: string, content: string, attachments: FileRef[] = []): ChatThread {
     const agent = this.getAgent(agentId);
-    const text = content?.trim();
+    const text = content?.trim() || (attachments.length ? "첨부한 파일을 확인해 주세요." : "");
     if (!text) throw new EngineError("메시지를 입력하세요.");
     let thread = this.state.chats.find((c) => c.agentId === agentId);
     if (!thread) {
@@ -1006,12 +1051,24 @@ export class Company {
       this.state.chats.push(thread);
     }
     if (thread.replying) throw new EngineError(`${agent.name}님이 아직 답하는 중입니다.`, 409);
-    const history = thread.messages.filter((m) => !m.error).map(({ from, content, authorName }) => ({ from, content, authorName }));
+    const history = thread.messages
+      .filter((m) => !m.error)
+      .map(({ from, content, authorName, attachments }) => ({ from, content, authorName, files: attachments?.map((a) => a.name) }));
     const authorName = this.authorName();
-    thread.messages.push({ id: newId("msg"), from: "user", content: text, at: now(), ...(authorName ? { authorName } : {}) });
+    thread.messages.push({
+      id: newId("msg"),
+      from: "user",
+      content: text,
+      at: now(),
+      ...(authorName ? { authorName } : {}),
+      ...(attachments.length ? { attachments } : {}),
+    });
     const reply: ChatMessage = { id: newId("msg"), from: "agent", content: "", at: now() };
     thread.messages.push(reply);
-    if (thread.messages.length > MAX_CHAT_MESSAGES) thread.messages.splice(0, thread.messages.length - MAX_CHAT_MESSAGES);
+    if (thread.messages.length > MAX_CHAT_MESSAGES) {
+      const dropped = thread.messages.splice(0, thread.messages.length - MAX_CHAT_MESSAGES);
+      this.deleteFiles(dropped.flatMap((m) => m.attachments ?? []));
+    }
     thread.replying = true;
     this.emit({ type: "chat.updated", thread });
     this.persist();
@@ -1019,11 +1076,61 @@ export class Company {
     return thread;
   }
 
+  /** The same, with files: they are stored first and then travel with the message. */
+  async chatWithFiles(agentId: string, content: string, uploads: { name: string; contentType?: string; data: Uint8Array }[]): Promise<ChatThread> {
+    if (!uploads.length) return this.chat(agentId, content);
+    const files = this.requireFiles();
+    const agent = this.getAgent(agentId);
+    if (this.state.chats.find((c) => c.agentId === agentId)?.replying) throw new EngineError(`${agent.name}님이 아직 답하는 중입니다.`, 409);
+    if (uploads.length > MAX_CHAT_FILES_PER_MESSAGE) throw new EngineError(`한 번에 파일을 ${MAX_CHAT_FILES_PER_MESSAGE}개까지 보낼 수 있습니다.`, 413);
+    for (const u of uploads) {
+      if (!u.data.byteLength) throw new EngineError(`${u.name}: 빈 파일은 보낼 수 없습니다.`);
+      if (u.data.byteLength > MAX_FILE_BYTES) throw new EngineError(`${u.name}: 파일은 ${MAX_FILE_BYTES / 1024 / 1024}MB까지 보낼 수 있습니다.`, 413);
+    }
+    const refs: FileRef[] = [];
+    try {
+      for (const u of uploads) {
+        const id = newId("fil");
+        const name = safeName(u.name);
+        const ref: FileRef = {
+          id,
+          name,
+          size: u.data.byteLength,
+          contentType: u.contentType?.split(";")[0].trim() || "application/octet-stream",
+          key: `chats/${agentId}/${id}/${name}`,
+          addedAt: now(),
+          addedBy: actorContext.getStore()?.name,
+        };
+        await files.put(ref.key, u.data, { contentType: ref.contentType });
+        refs.push(ref);
+      }
+      return this.chat(agentId, content, refs);
+    } catch (err) {
+      this.deleteFiles(refs);
+      throw err;
+    }
+  }
+
+  async getChatAttachment(agentId: string, fileId: string): Promise<{ ref: FileRef; data: Uint8Array; contentType: string }> {
+    const files = this.requireFiles();
+    const thread = this.state.chats.find((c) => c.agentId === agentId);
+    const ref = thread?.messages.flatMap((m) => m.attachments ?? []).find((a) => a.id === fileId);
+    if (!ref) throw new EngineError("첨부 파일을 찾을 수 없습니다.", 404);
+    const file = await files.get(ref.key);
+    if (!file) throw new EngineError("파일 저장소에서 파일을 찾지 못했습니다.", 404);
+    return { ref, data: file.data, contentType: ref.contentType || file.contentType };
+  }
+
+  private deleteFiles(refs: FileRef[]) {
+    if (refs.length && this.files) void this.files.delete(refs.map((r) => r.key)).catch((err) => console.error("failed to delete files", err));
+  }
+
   clearChat(agentId: string) {
     const thread = this.state.chats.find((c) => c.agentId === agentId);
     if (!thread) return;
     if (thread.replying) throw new EngineError("답변이 끝난 뒤에 지울 수 있습니다.", 409);
     this.state.chats = this.state.chats.filter((c) => c !== thread);
+    this.deleteFiles(thread.messages.flatMap((m) => m.attachments ?? []));
     this.emit({ type: "chat.cleared", agentId });
     this.persist();
   }
@@ -1032,16 +1139,20 @@ export class Company {
     agent: Agent,
     thread: ChatThread,
     reply: ChatMessage,
-    history: { from: "user" | "agent"; content: string; authorName?: string }[],
+    history: { from: "user" | "agent"; content: string; authorName?: string; files?: string[] }[],
     text: string,
     authorName?: string,
   ) {
     try {
+      // The employee keeps seeing the conversation's recent files, so follow-up questions work.
+      const refs = thread.messages.flatMap((m) => m.attachments ?? []).slice(-MAX_CHAT_FILES_IN_PROMPT);
+      const files = await this.attachmentsForPrompt(refs, agent);
       reply.content = await this.backendFor(agent).run(
         {
           identity: agentIdentity(agent),
           instructions: workplaceContext(agent, this.state),
-          prompt: chatPrompt(history, text, agent.name, authorName),
+          prompt: chatPrompt(history, text, agent.name, authorName, files.attachments),
+          media: files.media,
           effort: "medium",
           context: { kind: "chat", agentName: agent.name, role: agent.role, message: text },
         },
@@ -1305,11 +1416,13 @@ export class Company {
       ? this.state.meetings.find((m) => m.id === task.sourceMeetingId)
       : undefined;
     try {
+      const files = await this.attachmentsForPrompt(task.attachments ?? [], agent);
       const output = await this.backendFor(agent).run(
         {
           identity: agentIdentity(agent),
           instructions: workplaceContext(agent, this.state),
-          prompt: taskPrompt(task, sourceMeeting, await this.attachmentsForPrompt(task)),
+          prompt: taskPrompt(task, sourceMeeting, files.attachments),
+          media: files.media,
           effort: "high",
           context: { kind: "task", agentName: agent.name, role: agent.role, title: task.title },
         },

@@ -2059,3 +2059,5 @@ table.people select {
 .file-list a, .file-list li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notice-card { background: var(--surface-2); }
 .file-list a { color: var(--accent); font-weight: 600; }
+.chat-files { margin-top: 6px; }
+.pending-chat-files { padding: 6px 10px; border: 1px dashed var(--border); border-radius: 10px; }

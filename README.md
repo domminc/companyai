@@ -78,7 +78,7 @@ GitHub 에서 하려면 저장소 Secrets 에 `CLOUDFLARE_API_TOKEN`, `CLOUDFLAR
 - Claude 키는 `ANTHROPIC_API_KEY` 로 넣거나, 배포 후 앱의 설정(⚙)에서 넣으면 됩니다.
 - 내 컴퓨터에서 미리 보기: Postgres 를 하나 띄우고 `.dev.vars` 에 `APP_SECRET`, `SETUP_TOKEN` 을 적은 뒤 `npm run cf:dev`.
 - **Hermes**: 클라우드의 앱은 내 Mac 의 `localhost` 에 닿지 못합니다. Mac 에서 `cloudflared tunnel --url http://localhost:8642` 로 공개 주소를 만들어 그 주소와 API 키를 연결하세요.
-- 제한: 서버가 한동안 쉬어도 데이터는 모두 Postgres 에 저장되며, 15분 넘게 이어지는 한 번의 작업이 중간에 끊기면 대기열로 되돌아갑니다. 첨부 파일은 파일당 10MB, 업무당 10개까지.
+- 제한: 서버가 한동안 쉬어도 데이터는 모두 Postgres 에 저장되며, 15분 넘게 이어지는 한 번의 작업이 중간에 끊기면 대기열로 되돌아갑니다. 첨부 파일은 파일당 10MB, 업무당 10개까지. 직원이 읽을 수 있는 형식: 텍스트·Word·Excel·PowerPoint, 그리고 Claude 직원은 이미지·PDF도 봅니다 (Hermes 직원은 글자만). 대화에서도 📎로 파일을 보낼 수 있습니다.
 - Mac 서버에서도 `DATABASE_URL`(+`APP_SECRET`)을 설정하면 같은 Neon 데이터베이스를 쓸 수 있습니다.
 
 ## 빠른 시작 (개발자용)

@@ -184,9 +184,20 @@ export function NewTaskDialog({
           create.run(async () => {
             const tooBig = pending.find((f) => f.size > MAX_FILE_BYTES);
             if (tooBig) throw new Error(`${tooBig.name}: 파일은 10MB까지 첨부할 수 있습니다.`);
-            const task = await api.createTask({ title, description, acceptance, assigneeId: assigneeId || null, review, dependsOn });
-            // The task starts right away, so a failed upload must not look like a failed task.
-            for (const f of pending) await api.attachFile(task.id, f);
+            // With files, the task is created unassigned and handed over only after the uploads,
+            // because an assigned task starts at once and would begin without its files.
+            const held = pending.length > 0 && !!assigneeId;
+            const task = await api.createTask({ title, description, acceptance, assigneeId: held ? null : assigneeId || null, review: held ? { mode: "human" } : review, dependsOn });
+            let failed: unknown;
+            for (const f of pending) {
+              try {
+                await api.attachFile(task.id, f);
+              } catch (err) {
+                failed ??= err;
+              }
+            }
+            if (held) await api.updateTask(task.id, { assigneeId, review });
+            if (failed) alert(`업무는 등록했지만 파일 일부를 올리지 못했습니다: ${failed instanceof Error ? failed.message : failed}\n업무 창에서 다시 첨부해 주세요.`);
             onClose();
           });
         }}

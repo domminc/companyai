@@ -26,10 +26,41 @@ export type LLMContext =
   | { kind: "recruit"; jobDescription: string }
   | { kind: "minutes"; topic: string; participants: { id: string; name: string; role: string }[] };
 
+/** A picture or PDF handed to the model next to the prompt. */
+export interface PromptMedia {
+  name: string;
+  kind: "image" | "pdf";
+  mediaType: string;
+  data: Uint8Array;
+}
+
+function base64(data: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < data.length; i += 0x8000) binary += String.fromCharCode(...data.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function userContent(prompt: string, media: PromptMedia[] = []): string | Anthropic.Beta.BetaContentBlockParam[] {
+  if (!media.length) return prompt;
+  const blocks: Anthropic.Beta.BetaContentBlockParam[] = [];
+  for (const m of media) {
+    blocks.push({ type: "text", text: `Attached file: ${m.name}` });
+    if (m.kind === "image") {
+      blocks.push({ type: "image", source: { type: "base64", media_type: m.mediaType as "image/png", data: base64(m.data) } });
+    } else {
+      blocks.push({ type: "document", title: m.name, source: { type: "base64", media_type: "application/pdf", data: base64(m.data) } });
+    }
+  }
+  blocks.push({ type: "text", text: prompt });
+  return blocks;
+}
+
 export interface TextRequest {
   model: string;
   system: string;
   prompt: string;
+  /** Pictures and PDFs to read along with the prompt (text requests only). */
+  media?: PromptMedia[];
   effort?: Effort;
   context: LLMContext;
   /** Server tools the model may use while answering (text requests only). */
@@ -134,7 +165,7 @@ export class AnthropicLLM implements LLM {
 
   async streamText(req: TextRequest, onDelta: (text: string) => void, onTool?: (tool: string | null) => void): Promise<string> {
     const tools = serverTools(req.model, req.tools);
-    const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: req.prompt }];
+    const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: userContent(req.prompt, req.media) }];
     // What we return is exactly what was streamed, so the live view and the result agree.
     let out = "";
     let afterTool = false;

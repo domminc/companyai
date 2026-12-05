@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ChatMessage, type CompanyState } from "../api";
+import { useRuntime } from "../runtime";
+import { formatSize } from "./Attachments";
 import { Avatar, ErrorText, Markdown, Modal, StatusBadge, timeAgo, useAction } from "./common";
 import { NewTaskDialog } from "./TasksView";
 
@@ -18,6 +20,9 @@ export function ChatDialog({ agentId, state, onClose }: { agentId: string; state
   const thread = state.chats.find((c) => c.agentId === agentId);
   const messages = thread?.messages ?? [];
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  const { features } = useRuntime();
   const [asTask, setAsTask] = useState<ChatMessage | null>(null);
   const send = useAction();
   const clear = useAction();
@@ -37,10 +42,11 @@ export function ChatDialog({ agentId, state, onClose }: { agentId: string; state
   }
 
   const submit = () => {
-    if (!text.trim() || thread?.replying) return;
+    if ((!text.trim() && !files.length) || thread?.replying) return;
     send.run(async () => {
-      await api.chat(agent.id, text);
+      await api.chat(agent.id, text, files);
       setText("");
+      setFiles([]);
     });
   };
 
@@ -91,6 +97,18 @@ export function ChatDialog({ agentId, state, onClose }: { agentId: string; state
                   ) : (
                     <div className="pre">{m.content}</div>
                   )}
+                  {m.attachments && m.attachments.length > 0 && (
+                    <ul className="file-list chat-files">
+                      {m.attachments.map((f) => (
+                        <li key={f.id}>
+                          <a href={api.chatFileUrl(agent.id, f.id)} download={f.name}>
+                            📎 {f.name}
+                          </a>
+                          <span className="muted small">{formatSize(f.size)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {streaming && thread?.activeTool && <span className="tool-chip">🔧 {thread.activeTool}</span>}
                   {streaming && <span className="cursor" />}
                   <div className="row between chat-meta">
@@ -108,7 +126,28 @@ export function ChatDialog({ agentId, state, onClose }: { agentId: string; state
           <div ref={bottom} />
         </div>
 
+        {files.length > 0 && (
+          <ul className="file-list pending-chat-files">
+            {files.map((f, i) => (
+              <li key={`${f.name}${i}`}>
+                <span>📎 {f.name}</span>
+                <span className="muted small">{formatSize(f.size)}</span>
+                <button className="icon-btn" aria-label={`${f.name} 빼기`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="composer-row needs-edit">
+          {features.files && (
+            <>
+              <input ref={picker} type="file" multiple hidden onChange={(e) => (setFiles([...files, ...(e.target.files ?? [])].slice(0, 5)), (e.target.value = ""))} />
+              <button className="btn" title="파일 첨부 (텍스트·이미지·PDF)" aria-label="파일 첨부" disabled={!!thread?.replying} onClick={() => picker.current?.click()}>
+                📎
+              </button>
+            </>
+          )}
           <textarea
             rows={2}
             autoFocus
@@ -122,7 +161,7 @@ export function ChatDialog({ agentId, state, onClose }: { agentId: string; state
               }
             }}
           />
-          <button className="btn primary" disabled={send.busy || !text.trim() || !!thread?.replying} onClick={submit}>
+          <button className="btn primary" disabled={send.busy || (!text.trim() && !files.length) || !!thread?.replying} onClick={submit}>
             보내기
           </button>
         </div>

@@ -102,6 +102,8 @@ function isSecure(req: Request): boolean {
   return new URL(req.url).protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
 }
 
+const MAX_CHAT_UPLOAD_BYTES = 25 * 1024 * 1024;
+
 export function createApp(deps: AppDeps): App {
   const { company, auth, settings, claude, files } = deps;
   const presence = new Presence();
@@ -365,10 +367,9 @@ export function createApp(deps: AppDeps): App {
     "member",
     { raw: true },
   );
-  route("GET", "/api/tasks/:id/files/:fileId", async ({ params }) => {
-    const { ref, data, contentType } = await company.getAttachment(params.id, params.fileId);
-    // Always a download, never rendered from our own origin: an uploaded HTML file must not run as part of the app.
-    return new Response(data as unknown as BodyInit, {
+  // Always a download, never rendered from our own origin: an uploaded HTML file must not run as part of the app.
+  const download = ({ ref, data, contentType }: { ref: { name: string }; data: Uint8Array; contentType: string }) =>
+    new Response(data as unknown as BodyInit, {
       headers: {
         "content-type": contentType,
         "content-length": String(data.byteLength),
@@ -377,10 +378,32 @@ export function createApp(deps: AppDeps): App {
         "content-security-policy": "sandbox",
       },
     });
-  });
+  route("GET", "/api/tasks/:id/files/:fileId", async ({ params }) => download(await company.getAttachment(params.id, params.fileId)));
   route("DELETE", "/api/tasks/:id/files/:fileId", async ({ params }) => (await company.removeAttachment(params.id, params.fileId), { ok: true }));
 
-  route("POST", "/api/chats/:agentId", ({ params, body }) => company.chat(params.agentId, String(body.content ?? "")));
+  // A chat message is JSON, or a form when files come with it.
+  route(
+    "POST",
+    "/api/chats/:agentId",
+    async ({ params, req }) => {
+      if (!(req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
+        const body = (await req.json().catch(() => ({}))) as { content?: unknown };
+        return company.chat(params.agentId, String(body.content ?? ""));
+      }
+      const declared = Number(req.headers.get("content-length") ?? 0);
+      if (declared > MAX_CHAT_UPLOAD_BYTES) throw new EngineError("한 번에 보내는 파일은 모두 합쳐 25MB까지입니다.", 413);
+      const form = await req.formData();
+      const uploads = [];
+      for (const entry of form.getAll("files")) {
+        if (typeof entry === "string") continue;
+        uploads.push({ name: entry.name, contentType: entry.type || undefined, data: new Uint8Array(await entry.arrayBuffer()) });
+      }
+      return company.chatWithFiles(params.agentId, String(form.get("content") ?? ""), uploads);
+    },
+    "member",
+    { raw: true },
+  );
+  route("GET", "/api/chats/:agentId/files/:fileId", async ({ params }) => download(await company.getChatAttachment(params.agentId, params.fileId)));
   route("DELETE", "/api/chats/:agentId", ({ params }) => (company.clearChat(params.agentId), { ok: true }));
 
   route("POST", "/api/meetings", ({ body }) => company.startMeeting(body));

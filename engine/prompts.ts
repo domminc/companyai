@@ -40,6 +40,15 @@ export interface AttachmentForPrompt {
   note?: string;
 }
 
+function attachmentLines(attachments: AttachmentForPrompt[]): string[] {
+  const lines: string[] = [];
+  for (const a of attachments) {
+    if (a.text !== undefined) lines.push(`<file name="${a.name.replace(/"/g, "'")}">`, a.text.replace(/<\/file>/g, "<\\/file>"), "</file>");
+    else lines.push(`- ${a.name}${a.note ? ` (${a.note})` : ""}`);
+  }
+  return lines;
+}
+
 export function taskPrompt(task: Task, sourceMeeting?: Meeting, attachments: AttachmentForPrompt[] = []): string {
   const parts = [`You have been assigned a task.`, "", `# ${task.title}`, "", task.description || "(no further description)"];
   if (sourceMeeting) {
@@ -51,13 +60,7 @@ export function taskPrompt(task: Task, sourceMeeting?: Meeting, attachments: Att
     );
   }
   if (task.acceptance) parts.push("", `Done means: ${task.acceptance}`);
-  if (attachments.length) {
-    parts.push("", "Reference files were attached to this task:");
-    for (const a of attachments) {
-      if (a.text !== undefined) parts.push(`<file name="${a.name.replace(/"/g, "'")}">`, a.text.replace(/<\/file>/g, "<\\/file>"), "</file>");
-      else parts.push(`- ${a.name}${a.note ? ` (${a.note})` : ""}`);
-    }
-  }
+  if (attachments.length) parts.push("", "Reference files were attached to this task:", ...attachmentLines(attachments));
   const feedback = task.reviews.filter((r) => r.verdict === "changes").at(-1);
   if (task.revision > 0 && feedback) {
     parts.push(
@@ -118,14 +121,15 @@ export function parseVerdict(text: string): { verdict: "approved" | "changes" | 
 export const CHAT_MARKER = "💬 [1:1 chat";
 
 export function chatPrompt(
-  history: { from: "user" | "agent"; content: string; authorName?: string }[],
+  history: { from: "user" | "agent"; content: string; authorName?: string; files?: string[] }[],
   message: string,
   agentName: string,
   authorName?: string,
+  attachments: AttachmentForPrompt[] = [],
 ): string {
   const past = history
     .slice(-20)
-    .map((m) => `[${m.from === "user" ? (m.authorName ?? USER_DISPLAY_NAME) : agentName}] ${m.content}`)
+    .map((m) => `[${m.from === "user" ? (m.authorName ?? USER_DISPLAY_NAME) : agentName}] ${m.content}${m.files?.length ? ` (files: ${m.files.join(", ")})` : ""}`)
     .join("\n\n");
   const who = authorName ?? USER_DISPLAY_NAME;
   return [
@@ -134,6 +138,7 @@ export function chatPrompt(
       ? `${authorName} is a human teammate at the company (${USER_DISPLAY_NAME} runs it) and is talking to you directly.`
       : `${USER_DISPLAY_NAME} runs the company and is talking to you directly.`,
     past ? `Conversation so far:\n---\n${past}\n---` : "",
+    attachments.length ? ["Files shared in this conversation (most recent last):", ...attachmentLines(attachments)].join("\n") : "",
     `${who}: ${message}`,
     "",
     "Reply as yourself, conversationally and concisely. If this is a request for real work, sketch the deliverable",

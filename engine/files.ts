@@ -24,9 +24,21 @@ export function safeName(name: string): string {
 
 /** Text the agents can read right in their prompt. */
 export function isTextual(name: string, contentType: string): boolean {
+  // Office files and archives are zips even though their type names contain "xml".
+  if (/\.(docx|xlsx|pptx|doc|xls|ppt|hwp|hwpx|zip|pdf|png|jpe?g|gif|webp)$/i.test(name)) return false;
   if (/^text\//.test(contentType)) return true;
-  if (/(json|xml|yaml|toml|javascript|typescript|csv|markdown|x-sh|sql)/.test(contentType)) return true;
+  if (/^application\/(json|xml|yaml|x-yaml|toml|javascript|typescript|x-sh|sql|csv|x-ndjson)\b/.test(contentType) || /\+(json|xml)$/.test(contentType)) return true;
   return /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|log|html?|css|jsx?|tsx?|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|sql|r|tex|srt|vtt)$/i.test(name);
+}
+
+/** Files Claude can look at directly: pictures and PDFs. */
+export function mediaKind(name: string, contentType: string): { kind: "image" | "pdf"; mediaType: string } | null {
+  const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  if (contentType === "application/pdf" || ext === "pdf") return { kind: "pdf", mediaType: "application/pdf" };
+  const images: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+  if (Object.values(images).includes(contentType)) return { kind: "image", mediaType: contentType };
+  if (images[ext]) return { kind: "image", mediaType: images[ext] };
+  return null;
 }
 
 export class MemoryFileStore implements FileStore {

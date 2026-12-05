@@ -1,5 +1,5 @@
 import { HermesClient } from "./hermes";
-import type { LLM, LLMContext } from "./llm";
+import type { LLM, LLMContext, PromptMedia } from "./llm";
 import type { AgentTool } from "./types";
 
 type Effort = "low" | "medium" | "high";
@@ -10,6 +10,8 @@ export interface AgentTurn {
   /** Layers that apply to every backend: workplace context, meeting protocol. */
   instructions: string;
   prompt: string;
+  /** Pictures and PDFs to read with the prompt. Only Claude employees can take them. */
+  media?: PromptMedia[];
   effort?: Effort;
   context: LLMContext;
 }
@@ -42,6 +44,7 @@ export class ClaudeBackend implements AgentBackend {
         model: this.model,
         system: [turn.identity, turn.instructions].filter(Boolean).join("\n\n"),
         prompt: turn.prompt,
+        media: turn.media,
         effort: turn.effort,
         context: turn.context,
         // Tools are for real work; a hand-raise poll or a meeting remark shouldn't go searching.

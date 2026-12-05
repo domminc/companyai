@@ -156,7 +156,20 @@ export const api = {
   ) => request<Task>("PATCH", `/tasks/${id}`, patch),
   reviewTask: (id: string, approve: boolean, comment?: string) => request<Task>("POST", `/tasks/${id}/review`, { approve, comment }),
 
-  chat: (agentId: string, content: string) => request<ChatThread>("POST", `/chats/${agentId}`, { content }),
+  chat: async (agentId: string, content: string, files: File[] = []): Promise<ChatThread> => {
+    if (!files.length) return request<ChatThread>("POST", `/chats/${agentId}`, { content });
+    const tooBig = files.find((f) => f.size > MAX_FILE_BYTES);
+    if (tooBig) throw new Error(`${tooBig.name}: 파일은 ${MAX_FILE_BYTES / 1024 / 1024}MB까지 보낼 수 있습니다.`);
+    const form = new FormData();
+    form.set("content", content);
+    for (const f of files) form.append("files", f, f.name);
+    const res = await fetch(`/api/chats/${agentId}`, { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && data.login) window.dispatchEvent(new Event(LOGGED_OUT_EVENT));
+    if (!res.ok) throw new Error(data.error ?? `전송 실패 (${res.status})`);
+    return data as ChatThread;
+  },
+  chatFileUrl: (agentId: string, fileId: string) => `/api/chats/${agentId}/files/${fileId}`,
   clearChat: (agentId: string) => request<{ ok: true }>("DELETE", `/chats/${agentId}`),
   retryTask: (id: string) => request<Task>("POST", `/tasks/${id}/retry`),
   deleteTask: (id: string) => request<{ ok: true }>("DELETE", `/tasks/${id}`),

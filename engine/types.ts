@@ -229,6 +229,8 @@ export interface ChatMessage {
   /** Set once an agent reply has finished streaming. */
   endedAt?: string;
   error?: boolean;
+  /** Files sent with a "user" message. */
+  attachments?: FileRef[];
 }
 
 /** A 1:1 conversation between 대표 and one employee. */
