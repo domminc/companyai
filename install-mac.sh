@@ -138,6 +138,29 @@ else
   where="$launcher"
 fi
 
+# Double-click helpers, written here (not downloaded) so Gatekeeper opens them: no more pasting commands.
+RAW="https://raw.githubusercontent.com/domminc/companyai/${BRANCH}"
+helper() { # helper "<file name>" "<what it says>" "<script name in the repo>"
+  local dir file
+  for dir in "$HOME_DIR" "$HOME/Desktop"; do
+    [ -d "$dir" ] || continue
+    file="$dir/$1"
+    cat >"$file" <<HELPER
+#!/usr/bin/env bash
+# $2 (설치 프로그램이 만든 파일 - 더블클릭하면 실행됩니다)
+echo
+echo " $2"
+echo
+curl -fsSL "$RAW/$3" | bash
+echo
+read -r -p " 끝났습니다. 엔터를 누르면 이 창을 닫습니다. " _
+HELPER
+    chmod +x "$file"
+  done
+}
+helper "CompanyAI 업데이트.command" "CompanyAI 를 최신 버전으로 업데이트합니다." "install-mac.sh"
+helper "CompanyAI Hermes 설치.command" "Hermes 를 설치하고 CompanyAI 에 연결할 준비를 합니다." "install-hermes-mac.sh"
+
 # Claude Code: the employees work through it, on the owner's Claude subscription (no API bill).
 find_claude() {
   if command -v claude >/dev/null 2>&1; then command -v claude; return 0; fi
@@ -178,6 +201,7 @@ fi
 
 say "[4/4] 설치 완료! 지금 켭니다."
 echo "  다음부터는 ${where} 를 더블클릭하면 됩니다."
-echo "  업데이트할 때는 같은 한 줄 명령을 다시 붙여 넣으세요 (회사 데이터는 그대로 남습니다)."
+echo "  업데이트할 때는 바탕화면의 'CompanyAI 업데이트.command' 를 더블클릭하세요 (회사 데이터는 그대로 남습니다)."
+echo "  Hermes 가 필요하면 'CompanyAI Hermes 설치.command' 를 더블클릭하세요."
 [ "${COMPANYAI_NO_START:-}" = "1" ] && exit 0
 exec bash "$launcher"
