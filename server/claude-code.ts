@@ -51,6 +51,40 @@ function subscriptionEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return out;
 }
 
+export interface FigmaStatus {
+  /** The Figma connection is registered in Claude Code. */
+  added: boolean;
+  /** ...and signed in. */
+  connected: boolean;
+  detail?: string;
+}
+
+const FIGMA_MCP_URL = "https://mcp.figma.com/mcp";
+
+/** Whether Claude Code on this computer is connected to Figma (its official MCP server). */
+export function figmaStatus(bin: string | null = findClaudeCode()): FigmaStatus {
+  if (!bin) return { added: false, connected: false, detail: "Claude Code가 설치되어 있지 않습니다." };
+  const r = spawnSync(bin, ["mcp", "list"], { encoding: "utf8", timeout: 60_000, cwd: homedir(), env: subscriptionEnv(process.env) });
+  const line = `${r.stdout ?? ""}`.split("\n").find((l) => /^figma:/i.test(l.trim()));
+  if (!line) return { added: false, connected: false };
+  const connected = /connected/i.test(line) && !/needs auth|failed|not connected/i.test(line);
+  return { added: true, connected, detail: line.split(" - ").at(-1)?.trim() };
+}
+
+/** Registers Figma in Claude Code (once) and opens the browser on this computer to sign in. */
+export function connectFigma(bin: string): { started: boolean; detail?: string } {
+  if (!figmaStatus(bin).added) {
+    const add = spawnSync(bin, ["mcp", "add", "--scope", "user", "--transport", "http", "figma", FIGMA_MCP_URL], { encoding: "utf8", timeout: 30_000, cwd: homedir(), env: subscriptionEnv(process.env) });
+    if (add.status !== 0) return { started: false, detail: `${add.stderr || add.stdout}`.trim().slice(0, 300) };
+  }
+  // The sign-in page opens in this computer's browser; the program waits for it and then exits.
+  const child = spawn(bin, ["mcp", "login", "figma"], { cwd: homedir(), env: subscriptionEnv(process.env), stdio: "ignore", detached: true });
+  child.on("error", () => {});
+  setTimeout(() => child.kill(), 10 * 60_000).unref();
+  child.unref();
+  return { started: true };
+}
+
 export function claudeCodeStatus(bin: string | null = findClaudeCode()): ClaudeCodeStatus {
   if (!bin) return { installed: false, loggedIn: false };
   const version = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 15_000 }).stdout?.trim().split(" ")[0];
@@ -168,7 +202,8 @@ export class ClaudeCodeLLM implements LLM {
     this.opts.onUsage?.(this.usage);
   }
 
-  private baseArgs(req: TextRequest, tools: string[]): string[] {
+  private baseArgs(req: TextRequest, tools: string[], opts: { figma?: boolean } = {}): string[] {
+    const allowed = opts.figma ? [...tools, "mcp__figma"] : tools;
     return [
       "-p",
       "--model",
@@ -176,12 +211,13 @@ export class ClaudeCodeLLM implements LLM {
       "--system-prompt",
       req.system,
       "--no-session-persistence",
-      // Nothing from this computer's own Claude Code setup (its CLAUDE.md, hooks, plugins) leaks into the employees.
+      // Nothing from this computer's own Claude Code setup (its CLAUDE.md, hooks, plugins) leaks into the
+      // employees - except for Figma work, which needs the Figma connection stored in the user's setup.
       "--setting-sources",
-      "",
+      opts.figma ? "user" : "",
       "--tools",
       tools.join(","),
-      ...(tools.length ? ["--allowedTools", tools.join(","), "--permission-mode", "dontAsk"] : []),
+      ...(allowed.length ? ["--allowedTools", allowed.join(","), "--permission-mode", "dontAsk"] : []),
       ...(req.effort && !req.model.includes("haiku") ? ["--effort", req.effort] : []),
     ];
   }
@@ -204,12 +240,15 @@ export class ClaudeCodeLLM implements LLM {
           prompt = `The attached files are saved in the current folder. Read each of them with the Read tool before answering:\n${names.map((n) => `- ${n}`).join("\n")}\n\n${prompt}`;
         }
         if (req.tools?.includes("web")) tools.push("WebSearch", "WebFetch");
+        const figma = !!req.tools?.includes("figma");
+        // Figma's own how-to guides are MCP resources; the employee reads them before drawing.
+        if (figma) tools.push("ListMcpResourcesTool", "ReadMcpResourceTool");
 
         let out = "";
         let afterTool = false;
         let failure: string | undefined;
         let final: string | undefined;
-        await this.run([...this.baseArgs(req, tools), "--output-format", "stream-json", "--verbose", "--include-partial-messages"], prompt, dir, (event) => {
+        await this.run([...this.baseArgs(req, tools, { figma }), "--output-format", "stream-json", "--verbose", "--include-partial-messages"], prompt, dir, (event) => {
           if (event.type === "stream_event") {
             const e = event.event;
             if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") {

@@ -7,9 +7,9 @@ export type AgentStatus = "idle" | "working" | "in_meeting";
  *   the profile's own SOUL.md, and the agent has whatever tools, skills and memory the profile has.
  */
 /** Anthropic server tools a Claude employee may use: web search + fetch, and a code sandbox. */
-export type AgentTool = "web" | "code";
+export type AgentTool = "web" | "code" | "figma";
 
-export const AGENT_TOOLS: AgentTool[] = ["web", "code"];
+export const AGENT_TOOLS: AgentTool[] = ["web", "code", "figma"];
 
 export interface ExternalWork {
   kind: "kanban" | "cron";

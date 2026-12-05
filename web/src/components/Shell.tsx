@@ -6,9 +6,10 @@ import { BrandMark } from "./BrandMark";
 import { AutostartDialog } from "./AutostartDialog";
 import { ClaudeKeyDialog } from "./ClaudeKeyDialog";
 import { ErrorText, Modal, timeAgo, useAction } from "./common";
+import { FigmaDialog } from "./FigmaDialog";
 import { GatewaysDialog } from "./GatewaysDialog";
 
-type MenuDialog = "company" | "claude" | "gateways" | "autostart";
+type MenuDialog = "company" | "claude" | "gateways" | "autostart" | "figma";
 
 export interface TabDef<T extends string> {
   id: T;
@@ -91,6 +92,7 @@ export function TopBar<T extends string>({
       {dialog === "company" && <CompanyDialog state={state} onClose={() => setDialog(null)} />}
       {dialog === "gateways" && <GatewaysDialog state={state} onClose={() => setDialog(null)} />}
       {dialog === "claude" && <ClaudeKeyDialog canEdit={canAdmin} onClose={() => setDialog(null)} />}
+      {dialog === "figma" && <FigmaDialog onClose={() => setDialog(null)} />}
       {dialog === "autostart" && <AutostartDialog onClose={() => setDialog(null)} />}
     </header>
   );
@@ -145,6 +147,11 @@ function SettingsMenu({
             🔌 Hermes 연결
             {state.gateways.length > 0 && <span className="count">{state.gateways.length}</span>}
           </button>
+          {features.subscription && (
+            <button role="menuitem" disabled={!canAdmin} onClick={() => pick("figma")}>
+              🎨 피그마 연결
+            </button>
+          )}
           {features.autostart && (
             <button role="menuitem" disabled={!canAdmin} onClick={() => pick("autostart")}>
               🖥 컴퓨터 켜면 자동 시작

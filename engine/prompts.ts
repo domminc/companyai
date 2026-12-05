@@ -15,6 +15,18 @@ export function agentIdentity(agent: Agent): string {
 }
 
 /** Where the agent works. Sent to every backend. */
+/** For employees with the Figma tool: work in Figma itself, and always hand back the link. */
+const FIGMA_RULE = [
+  "You have the company's Figma account through the Figma tools (when they are available in this turn).",
+  "Use them for real: read the designs behind figma.com links, and when planning calls for a flowchart, user flow,",
+  "screen map, wireframe or design, make it in Figma or FigJam yourself instead of only describing it.",
+  "For flowcharts and diagrams prefer generate_diagram (FigJam). Before use_figma read the MCP resource",
+  "skill://figma/figma-use/SKILL.md, and before generate_diagram read skill://figma/figma-generate-diagram/SKILL.md.",
+  "Call whoami to find the team to create files in. Put Korean labels in the drawing. Every time you create or change",
+  "something in Figma, give its link in your answer. If the Figma tools are missing or refuse, say so plainly; never",
+  "claim a drawing exists that you did not make. Also include a ```mermaid flowchart block for any flowchart.",
+].join(" ");
+
 export function workplaceContext(agent: Agent, state: CompanyState): string {
   const colleagues = state.agents
     .filter((a) => a.id !== agent.id)
@@ -26,6 +38,7 @@ export function workplaceContext(agent: Agent, state: CompanyState): string {
     state.mission ? `Company mission: ${state.mission}` : "",
     colleagues ? `Colleagues:\n${colleagues}` : "You are currently the only member of the company.",
     "When information is missing, state your assumptions briefly and proceed instead of asking questions.",
+    agent.runtime.kind === "claude" && agent.runtime.tools?.includes("figma") ? FIGMA_RULE : "",
     LANGUAGE_RULE,
     "</workplace>",
   ]

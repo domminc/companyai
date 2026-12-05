@@ -122,8 +122,9 @@ export function RuntimeBadge({ agent, state, models }: { agent: Agent; state: Co
 }
 
 const TOOL_INFO: Record<AgentTool, { icon: string; label: string; hint: string }> = {
-  web: { icon: "🔎", label: "웹 검색·페이지 읽기", hint: "최신 정보를 찾아보고 출처를 인용합니다 (검색 1,000회당 약 $10)" },
-  code: { icon: "🧪", label: "코드 실행", hint: "Python 샌드박스에서 계산·데이터 분석·차트를 만듭니다 (인터넷 없음)" },
+  web: { icon: "🔎", label: "웹 검색·페이지 읽기", hint: "최신 정보를 찾아보고 출처를 인용합니다" },
+  code: { icon: "🧪", label: "코드 실행", hint: "Python 샌드박스에서 계산·데이터 분석·차트를 만듭니다 (API로 쓸 때만, 구독에서는 꺼짐)" },
+  figma: { icon: "🎨", label: "피그마", hint: "피그마 디자인을 읽고 플로우차트·화면을 직접 그립니다 (구독 + 설정의 피그마 연결 필요)" },
 };
 
 /** Anthropic server tools for a Claude employee. Used in 업무·1:1 대화·검토, not in meetings. */

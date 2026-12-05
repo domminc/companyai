@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { EngineError } from "../engine/company";
 import type { AppContext, Router } from "./app";
 import { AutostartError, disable as disableAutostart, enable as enableAutostart, run as runCommand, status as autostartStatus } from "./autostart";
+import { connectFigma, figmaStatus, findClaudeCode } from "./claude-code";
 import { discoverLocalHermes, sameGateway } from "./hermes-local";
 
 export function localRoutes(router: Router, { company }: AppContext) {
@@ -27,6 +28,22 @@ export function localRoutes(router: Router, { company }: AppContext) {
       const existing = company.snapshot().gateways.find((g) => sameGateway(g.url, local.url!));
       if (existing) return existing;
       return company.addGateway({ name: "이 컴퓨터의 Hermes", url: local.url, apiKey: local.key });
+    },
+    "owner",
+  );
+
+  // Figma: Claude Code holds the connection (Figma only lets approved apps like Claude sign in).
+  router.add("GET", "/api/settings/figma", () => figmaStatus(), "owner");
+  router.add(
+    "POST",
+    "/api/settings/figma/connect",
+    () => {
+      const bin = findClaudeCode();
+      if (!bin) throw new EngineError("이 컴퓨터에 Claude Code가 없습니다. 설치 명령을 다시 실행해 주세요.", 409);
+      const result = connectFigma(bin);
+      if (!result.started) throw new EngineError(`피그마 연결을 시작하지 못했습니다: ${result.detail ?? ""}`, 502);
+      company.note("피그마 연결을 시작했습니다. 이 컴퓨터의 브라우저에서 허용을 눌러 주세요.");
+      return { started: true };
     },
     "owner",
   );

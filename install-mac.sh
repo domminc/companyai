@@ -168,6 +168,11 @@ if [ "${COMPANYAI_SKIP_CLAUDE_CODE:-}" != "1" ]; then
     else
       echo "  나중에 터미널에서 'claude auth login' 을 실행해 Claude 계정으로 로그인해 주세요."
     fi
+    # Figma: registered here so the app's "피그마 연결" button only has to open the sign-in page.
+    if ! (cd "$HOME" && env -u ANTHROPIC_API_KEY "$CLAUDE" mcp get figma >/dev/null 2>&1); then
+      (cd "$HOME" && env -u ANTHROPIC_API_KEY "$CLAUDE" mcp add --scope user --transport http figma https://mcp.figma.com/mcp >/dev/null 2>&1) \
+        && echo "  피그마 연결을 준비했습니다. 앱의 설정 ⚙ → 피그마 연결에서 로그인하면 됩니다." || true
+    fi
   fi
 fi
 

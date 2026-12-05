@@ -2062,3 +2062,13 @@ table.people select {
 .chat-files { margin-top: 6px; }
 .pending-chat-files { padding: 6px 10px; border: 1px dashed var(--border); border-radius: 10px; }
 .check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+
+/* flowcharts */
+.flowchart { overflow-x: auto; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.flowchart svg { display: block; margin: 0 auto; height: auto; max-width: none; }
+.flow-node { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.flow-node.decision { fill: #f6ecd2; stroke: var(--warn); }
+.flow-label { font-size: 14px; fill: var(--text); font-weight: 600; }
+.flow-edge { stroke: var(--muted); stroke-width: 1.5; }
+.flow-arrowhead { fill: var(--muted); }
+.flow-edge-label { font-size: 12px; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }

@@ -1,3 +1,4 @@
+import { FlowChart } from "./FlowChart";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Agent } from "../api";
 
@@ -119,6 +120,7 @@ export function Markdown({ text }: { text: string }) {
   const lines = text.split("\n");
   let list: { ordered: boolean; items: string[] } | null = null;
   let code: string[] | null = null;
+  let codeLang = "";
   let para: string[] = [];
 
   const flushPara = () => {
@@ -135,7 +137,10 @@ export function Markdown({ text }: { text: string }) {
   for (const line of lines) {
     if (code) {
       if (line.startsWith("```")) {
-        blocks.push(<pre key={blocks.length}><code>{code.join("\n")}</code></pre>);
+        const body = code.join("\n");
+        // Flowcharts the employees write are drawn instead of shown as code.
+        if (codeLang === "mermaid" && /^\s*(flowchart|graph)\b/.test(body)) blocks.push(<FlowChart key={blocks.length} source={body} />);
+        else blocks.push(<pre key={blocks.length}><code>{body}</code></pre>);
         code = null;
       } else code.push(line);
       continue;
@@ -144,6 +149,7 @@ export function Markdown({ text }: { text: string }) {
       flushPara();
       flushList();
       code = [];
+      codeLang = line.slice(3).trim().toLowerCase();
       continue;
     }
     const heading = line.match(/^(#{1,4})\s+(.*)/);
