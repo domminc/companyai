@@ -70,9 +70,9 @@ export function TopBar<T extends string>({
         <button
           className={`provider ${provider}`}
           onClick={() => setDialog("claude")}
-          title={provider === "mock" ? "Anthropic API 키를 넣으면 실제 Claude가 일합니다" : "Claude 연결 정보"}
+          title={provider === "mock" ? "Claude 구독(또는 API 키)을 연결하면 실제 Claude가 일합니다" : provider === "claude-code" ? "Claude 구독으로 일하는 중 (API 요금 없음)" : "Claude API로 일하는 중 (쓴 만큼 요금)"}
         >
-          {provider === "mock" ? "데모 모드 · 키 넣기" : "Claude 연결됨"}
+          {provider === "mock" ? "데모 모드 · 연결하기" : provider === "claude-code" ? "Claude 구독" : "Claude API · 유료"}
         </button>
         <span className={`dot ${connected ? "on" : "off"}`} title={connected ? "실시간 연결됨" : "연결 끊김"} />
         <button className="icon-pill" onClick={onActivity} title="활동 기록" aria-label="활동 기록">
@@ -138,8 +138,8 @@ function SettingsMenu({
             🏢 회사 정보
           </button>
           <button role="menuitem" onClick={() => pick("claude")}>
-            ✨ Claude 연결 (API 키)
-            <span className="muted small">{provider === "mock" ? "데모 모드" : "연결됨"}</span>
+            ✨ Claude 연결
+            <span className="muted small">{provider === "mock" ? "데모 모드" : provider === "claude-code" ? "구독" : "API · 유료"}</span>
           </button>
           <button role="menuitem" disabled={!canAdmin} onClick={() => pick("gateways")}>
             🔌 Hermes 연결

@@ -82,7 +82,7 @@ test("employees get their tools for work and 1:1 chat, not for meeting chatter",
   const company = await Company.open({ llm });
   const a = company.hire({ name: "가", role: "리서처", tools: ["web", "code", "bogus" as never] });
   const b = company.hire({ name: "나", role: "PM" });
-  assert.deepEqual(a.runtime, { kind: "claude", model: "claude-opus-5", tools: ["web", "code"] });
+  assert.deepEqual(a.runtime, { kind: "claude", model: "claude-sonnet-5", tools: ["web", "code"] });
   company.createTask({ title: "시장 조사", assigneeId: a.id });
   company.chat(a.id, "안녕하세요");
   await company.settle();
@@ -96,7 +96,7 @@ test("employees get their tools for work and 1:1 chat, not for meeting chatter",
   assert.ok(byKind("poll").every((c) => c.tools === undefined));
 
   company.updateAgent(a.id, { tools: [] });
-  assert.deepEqual(company.snapshot().agents.find((x) => x.id === a.id)!.runtime, { kind: "claude", model: "claude-opus-5", tools: [] });
+  assert.deepEqual(company.snapshot().agents.find((x) => x.id === a.id)!.runtime, { kind: "claude", model: "claude-sonnet-5", tools: [] });
 });
 
 test("the offline provider shows the tool chip while it 'searches'", async () => {

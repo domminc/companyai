@@ -9,6 +9,7 @@ import { JsonFileStore } from "../engine/store-file";
 import { createApp } from "./app";
 import { AuthStore } from "./auth";
 import { chooseLLM, claudeEnvFrom } from "./claude";
+import { ClaudeCodeLLM, claudeCodeStatus, findClaudeCode } from "./claude-code";
 import { LocalFileStore } from "./files-local";
 import { localRoutes } from "./local-routes";
 import { createCipher, derivedSecret } from "./crypto";
@@ -53,7 +54,20 @@ if (databaseUrl) {
   settings = await SettingsStore.openFile(join(DATA_DIR, "settings.json"));
   auth = await AuthStore.openFile(process.env.COMPANYAI_AUTH ?? join(DATA_DIR, "auth.json"));
 }
-const company = await Company.open({ llm: chooseLLM(claude, settings), store, files });
+// The owner's Claude subscription, through the Claude Code program on this computer.
+let claudeCodeBin = findClaudeCode();
+const claudeCode = new ClaudeCodeLLM(claudeCodeBin ?? "claude");
+const subscription = {
+  llm: claudeCode,
+  installed: () => !!claudeCodeBin,
+  status: () => {
+    claudeCodeBin = findClaudeCode();
+    if (claudeCodeBin) claudeCode.setBin(claudeCodeBin);
+    return claudeCodeStatus(claudeCodeBin);
+  },
+  usage: () => claudeCode.usage,
+};
+const company = await Company.open({ llm: chooseLLM(claude, settings, subscription), store, files });
 
 const app = createApp({
   runtime: "node",
@@ -62,6 +76,7 @@ const app = createApp({
   settings,
   claude,
   files,
+  subscription,
   extraRoutes: localRoutes,
   features: { autostart: true, localHermes: true },
 });
@@ -167,7 +182,7 @@ server.on("error", (err: NodeJS.ErrnoException) => {
 
 server.listen(PORT, () => {
   console.log(`CompanyAI engine listening on http://localhost:${PORT}`);
-  console.log(`  LLM provider: ${company.provider}${company.provider === "mock" ? " (set ANTHROPIC_API_KEY to use Claude)" : ""}`);
+  console.log(`  LLM provider: ${company.provider}${company.provider === "mock" ? " (install Claude Code and sign in to use your Claude subscription)" : company.provider === "claude-code" ? " (Claude subscription, no API billing)" : ""}`);
   console.log(`  Data:         ${databaseUrl ? "Postgres (DATABASE_URL)" : DATA_FILE}`);
   console.log(`  Login:        ${auth.enabled ? `on (${auth.users().length} accounts)` : "off - create an owner account in the app to turn it on"}`);
 });

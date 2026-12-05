@@ -6,9 +6,9 @@
 import { timingSafeEqual } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { type Actor, Company, EngineError } from "../engine/company";
-import { AnthropicLLM, AVAILABLE_MODELS, DEFAULT_MODEL, describeError, MockLLM } from "../engine/llm";
+import { AVAILABLE_MODELS, DEFAULT_MODEL, describeError } from "../engine/llm";
 import { atLeast, AuthError, type AuthStore, clearedCookie, FailureLimiter, readCookie, type Role, SESSION_COOKIE, sessionCookie, type User } from "./auth";
-import { type ClaudeEnv, claudeSource } from "./claude";
+import { chooseLLM, type ClaudeEnv, claudeMode, claudeSource, type Subscription } from "./claude";
 import { type FileStore, MAX_FILE_BYTES } from "../engine/files";
 import { type Connection, Presence } from "./presence";
 import { keyHint, type SettingsStore } from "./settings";
@@ -45,6 +45,12 @@ export interface AppDeps {
   /** Routes only some hosts have (auto-start, the Hermes on this computer). */
   extraRoutes?: (router: Router, app: AppContext) => void;
   features?: { autostart?: boolean; localHermes?: boolean };
+  /** The owner's Claude subscription through Claude Code, on hosts that can run it. */
+  subscription?: Subscription & {
+    /** Looks again (the owner may have just installed it or signed in). */
+    status(): { installed: boolean; loggedIn: boolean; authMethod?: string; version?: string };
+    usage(): { status: string; utilization?: number; window?: string; resetsAt?: string; at: string } | undefined;
+  };
 }
 
 export interface AppContext {
@@ -251,12 +257,45 @@ export function createApp(deps: AppDeps): App {
 
   // ------------------------------------------------------------- Claude key
 
-  const claudeStatus = () => {
+  const subscription = deps.subscription;
+  const claudeStatus = (fresh = false) => {
     const source = claudeSource(claude, settings);
-    return { provider: company.provider, source, ...(source === "app" ? { keyHint: keyHint(settings.anthropicApiKey!) } : {}) };
+    return {
+      provider: company.provider,
+      source,
+      ...(source === "app" ? { keyHint: keyHint(settings.anthropicApiKey!) } : {}),
+      mode: claudeMode(claude, settings, subscription),
+      choice: settings.provider ?? null,
+      ...(subscription ? { subscription: { ...(fresh ? subscription.status() : { installed: subscription.installed() }), usage: subscription.usage() ?? null } } : {}),
+    };
+  };
+  /** Puts the employees on whatever the settings now say, and tells every open screen. */
+  const applyProvider = () => {
+    company.setLLM(chooseLLM(claude, settings, subscription));
+    presence.announce({ type: "provider", provider: company.provider });
   };
 
-  route("GET", "/api/settings/claude", () => claudeStatus());
+  route("GET", "/api/settings/claude", ({ req }) => claudeStatus(new URL(req.url).searchParams.has("check")));
+  route(
+    "PUT",
+    "/api/settings/provider",
+    async ({ body }) => {
+      if (body.provider !== "subscription" && body.provider !== "api") throw new EngineError("subscription 또는 api 중에서 고르세요.");
+      if (body.provider === "subscription") {
+        if (!subscription) throw new EngineError("이 서버(클라우드)에서는 구독을 쓸 수 없습니다. Mac에서 실행하는 버전에서만 됩니다.", 409);
+        const now = subscription.status();
+        if (!now.installed) throw new EngineError("이 컴퓨터에 Claude Code가 설치되어 있지 않습니다. 설치 명령을 다시 실행해 주세요.", 409);
+        if (!now.loggedIn) throw new EngineError("Claude Code에 로그인되어 있지 않습니다. 터미널에서 `claude auth login` 을 실행해 주세요.", 409);
+      } else if (claudeSource(claude, settings) === "none") {
+        throw new EngineError("API 키가 없습니다. 먼저 키를 넣어 주세요.", 409);
+      }
+      await settings.setProvider(body.provider);
+      applyProvider();
+      company.note(body.provider === "subscription" ? "Claude 구독으로 일하도록 바꿨습니다. API 요금은 더 이상 나가지 않습니다." : "Claude API(종량제)로 일하도록 바꿨습니다.");
+      return claudeStatus(true);
+    },
+    "owner",
+  );
   route(
     "PUT",
     "/api/settings/claude",
@@ -275,9 +314,10 @@ export function createApp(deps: AppDeps): App {
         throw new EngineError(`키를 확인하지 못했습니다: ${describeError(err)}`, 502);
       }
       await settings.setAnthropicApiKey(apiKey);
-      company.setLLM(new AnthropicLLM(client));
-      company.note("Claude API 키를 등록했습니다. 이제 Claude 직원들이 실제로 일합니다.");
-      presence.announce({ type: "provider", provider: company.provider });
+      // Entering a key is choosing the API, except where the subscription was chosen on purpose.
+      if (settings.provider !== "subscription" && subscription?.installed()) await settings.setProvider("api");
+      applyProvider();
+      company.note(company.provider === "anthropic" ? "Claude API 키를 등록했습니다. 이제 Claude 직원들이 실제로 일합니다." : "Claude API 키를 저장했습니다 (지금은 구독으로 일하고 있어 쓰이지 않습니다).");
       return claudeStatus();
     },
     "owner",
@@ -288,9 +328,8 @@ export function createApp(deps: AppDeps): App {
     async () => {
       if (claudeSource(claude, settings) === "env") throw new EngineError("서버 설정(환경 변수)에 있는 키는 앱에서 지울 수 없습니다.", 409);
       await settings.setAnthropicApiKey(undefined);
-      company.setLLM(new MockLLM(claude.mockDelayMs));
-      company.note("Claude API 키를 지웠습니다. 데모 모드로 돌아갑니다.");
-      presence.announce({ type: "provider", provider: company.provider });
+      applyProvider();
+      company.note("Claude API 키를 지웠습니다.");
       return claudeStatus();
     },
     "owner",
@@ -300,7 +339,7 @@ export function createApp(deps: AppDeps): App {
 
   route("GET", "/api/runtime", () => ({
     runtime: deps.runtime,
-    features: { autostart: !!deps.features?.autostart, localHermes: !!deps.features?.localHermes, files: !!files },
+    features: { autostart: !!deps.features?.autostart, localHermes: !!deps.features?.localHermes, files: !!files, subscription: !!subscription },
   }));
   route("GET", "/api/state", () => ({ state: company.snapshot(), provider: company.provider, models: AVAILABLE_MODELS }));
   route("PATCH", "/api/company", ({ body }) => (company.updateCompany(body), company.snapshot()), "owner");

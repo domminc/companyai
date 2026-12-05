@@ -29,9 +29,32 @@ export function claudeSource(env: ClaudeEnv, settings: SettingsStore): "env" | "
   return settings.anthropicApiKey ? "app" : "none";
 }
 
-export function chooseLLM(env: ClaudeEnv, settings: SettingsStore): LLM {
+/** The Claude subscription, where the host can offer it (a computer with Claude Code; not Cloudflare). */
+export interface Subscription {
+  llm: LLM;
+  /** Claude Code is on this computer. */
+  installed(): boolean;
+}
+
+export type ClaudeMode = "subscription" | "api" | "demo";
+
+/**
+ * Subscription first: it is used whenever Claude Code is installed, unless the owner chose the
+ * API. Once the owner chooses the subscription, the API is never used, key or no key.
+ */
+export function claudeMode(env: ClaudeEnv, settings: SettingsStore, subscription?: Subscription): ClaudeMode {
+  if (env.provider === "mock") return "demo";
+  const want = settings.provider;
+  if (subscription && want !== "api" && env.provider !== "anthropic" && subscription.installed()) return "subscription";
+  if (want === "subscription") return "demo";
+  return claudeSource(env, settings) === "none" ? "demo" : "api";
+}
+
+export function chooseLLM(env: ClaudeEnv, settings: SettingsStore, subscription?: Subscription): LLM {
+  const mode = claudeMode(env, settings, subscription);
+  if (mode === "subscription") return subscription!.llm;
+  if (mode === "demo") return new MockLLM(env.mockDelayMs);
   const source = claudeSource(env, settings);
   if (source === "env") return new AnthropicLLM(new Anthropic({ apiKey: env.apiKey, authToken: env.authToken, baseURL: env.baseURL }));
-  if (source === "app") return new AnthropicLLM(new Anthropic({ apiKey: settings.anthropicApiKey, baseURL: env.baseURL }));
-  return new MockLLM(env.mockDelayMs);
+  return new AnthropicLLM(new Anthropic({ apiKey: settings.anthropicApiKey, baseURL: env.baseURL }));
 }

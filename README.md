@@ -17,6 +17,16 @@ AI 에이전트를 **직원으로 고용**하고, **업무를 지시**하고, **
           ↘  회의 소집  →  진행자 개회 → 손들기(SPEAK/PASS) → 발언 … → 회의록 · 액션 아이템  →  자동 업무 배정
 ```
 
+## Claude 구독으로 돌리기 (API 요금 없음)
+
+Mac(또는 내 컴퓨터)에서 실행하면 직원들이 **Claude 구독**으로 일합니다. 설치 명령이 [Claude Code](https://claude.com/claude-code)를 함께 설치하고 로그인까지 안내하며,
+앱은 요청마다 그 프로그램(`claude -p`)에 일을 넘깁니다. API 키를 쓰지 않으므로 쓴 만큼 나가는 요금이 없고, 구독의 사용 한도 안에서 돕니다.
+
+- Claude Code가 설치되어 있으면 기본이 구독입니다. 설정 ⚙ → Claude 연결에서 "구독으로만 쓰기"를 누르면 API 키가 있어도 절대 쓰지 않습니다.
+- 같은 화면에 구독 사용량(5시간/주간 한도)이 보입니다. 한도에 닿으면 풀릴 때까지 그 일은 실패로 남고, "다시 시키기"로 이어 갑니다.
+- 구독에서는 웹 검색·웹 읽기 도구와 첨부 파일(이미지·PDF 포함)을 씁니다. "코드 실행" 도구는 내 컴퓨터에서 명령을 돌리게 되므로 구독 모드에서는 꺼져 있습니다.
+- Cloudflare에 올린 버전은 프로그램을 실행할 수 없어 구독을 쓰지 못합니다 (API 키 필요).
+
 ## 가장 쉬운 시작 — Mac (터미널에 한 줄)
 
 1. **터미널**을 엽니다 (⌘+Space → "터미널" 입력 → Enter).
@@ -206,6 +216,7 @@ server/index.ts    # Node 서버 (Mac): app.ts 를 http 로 연결, JSON 파일 
 server/pg-store.ts # Postgres 저장소 (바뀐 행만 기록) · db.ts · migrations.ts (자동 마이그레이션)
 worker/index.ts    # Cloudflare Worker + Durable Object · files-r2.ts (R2 파일 저장)
 scripts/deploy-cloudflare.mjs # 한 줄 배포 (R2·Hyperdrive 만들기 + 배포)
+server/claude-code.ts # Claude 구독으로 일하기: Claude Code(`claude -p`)에 요청을 넘김
 server/auth.ts     # 선택적 로그인: 계정·역할·서명 쿠키
 server/settings.ts # 앱에서 넣은 Anthropic API 키 (data/settings.json)
 server/autostart.ts # Mac 자동 시작 (launchd LaunchAgent 쓰기·지우기, caffeinate)

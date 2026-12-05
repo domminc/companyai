@@ -138,7 +138,31 @@ test("the event stream starts with the state, carries changes and presence, and 
 test("the Claude key can only be saved where it can be stored safely", async () => {
   const { app } = await setup();
   const b = new Browser(app);
-  assert.deepEqual((await b.call("GET", "/api/settings/claude")).data, { provider: "mock", source: "none" });
+  assert.deepEqual((await b.call("GET", "/api/settings/claude")).data, { provider: "mock", source: "none", mode: "demo", choice: null });
   assert.equal((await b.call("GET", "/api/runtime")).data.features.files, true);
   assert.equal((await b.call("GET", "/api/runtime")).data.runtime, "workers");
+});
+
+test("the subscription is used whenever Claude Code is there; the API only when the owner chooses it", async () => {
+  const { claudeMode, chooseLLM } = await import("./claude");
+  const { MemoryPersistence } = await import("./persistence");
+  const env = { mockDelayMs: 0 };
+  const sub = (installed: boolean) => ({ llm: { name: "claude-code" } as any, installed: () => installed });
+  const settings = await SettingsStore.open(new MemoryPersistence(), await (await import("./crypto")).createCipher("a-long-secret-for-tests-123", "settings"));
+
+  assert.equal(claudeMode(env, settings, sub(true)), "subscription");
+  assert.equal(claudeMode(env, settings, sub(false)), "demo");
+  assert.equal(claudeMode(env, settings), "demo");
+  assert.equal(claudeMode({ ...env, provider: "mock" }, settings, sub(true)), "demo");
+
+  await settings.setAnthropicApiKey("sk-ant-test-0000000000");
+  assert.equal(claudeMode(env, settings, sub(true)), "subscription", "a saved key does not pull the app back to the API");
+  assert.equal(claudeMode(env, settings, sub(false)), "api");
+  assert.equal(claudeMode(env, settings), "api", "the cloud has no subscription");
+
+  await settings.setProvider("subscription");
+  assert.equal(claudeMode(env, settings, sub(false)), "demo", "subscription only: never the API, even with a key");
+  assert.equal(chooseLLM(env, settings, sub(true)).name, "claude-code");
+  await settings.setProvider("api");
+  assert.equal(chooseLLM(env, settings, sub(true)).name, "anthropic");
 });

@@ -7,7 +7,11 @@
 import type { Cipher } from "./crypto";
 import { FilePersistence, type Persistence } from "./persistence";
 
+/** How Claude employees are powered: the owner's Claude subscription (through Claude Code) or the metered API. */
+export type ProviderChoice = "subscription" | "api";
+
 interface SettingsFile {
+  provider?: ProviderChoice;
   anthropicApiKey?: string;
   /** The same key, encrypted; written instead of the plain one when a cipher is in use. */
   anthropicApiKeyEnc?: string;
@@ -18,6 +22,7 @@ export class SettingsStore {
     private persistence: Persistence<SettingsFile>,
     private cipher: Cipher | undefined,
     private apiKey: string | undefined,
+    private choice: ProviderChoice | undefined,
   ) {}
 
   static async open(persistence: Persistence<SettingsFile>, cipher?: Cipher): Promise<SettingsStore> {
@@ -27,7 +32,7 @@ export class SettingsStore {
       if (!cipher) throw new Error("저장된 API 키가 암호화되어 있습니다. APP_SECRET을 설정하세요.");
       key = await cipher.decrypt(data.anthropicApiKeyEnc);
     }
-    return new SettingsStore(persistence, cipher, key);
+    return new SettingsStore(persistence, cipher, key, data.provider === "subscription" || data.provider === "api" ? data.provider : undefined);
   }
 
   static openFile(file: string): Promise<SettingsStore> {
@@ -43,13 +48,28 @@ export class SettingsStore {
     return !!this.cipher || this.persistence instanceof FilePersistence;
   }
 
+  /** What the owner picked; undefined until they pick (the server then prefers the subscription when it can). */
+  get provider(): ProviderChoice | undefined {
+    return this.choice;
+  }
+
+  async setProvider(choice: ProviderChoice) {
+    this.choice = choice;
+    await this.save();
+  }
+
   async setAnthropicApiKey(key: string | undefined) {
     if (key && !this.canStoreKey) throw new Error("서버에 APP_SECRET이 없어서 키를 안전하게 저장할 수 없습니다.");
     this.apiKey = key;
+    await this.save();
+  }
+
+  private async save() {
     const next: SettingsFile = {};
-    if (key) {
-      if (this.cipher) next.anthropicApiKeyEnc = await this.cipher.encrypt(key);
-      else next.anthropicApiKey = key;
+    if (this.choice) next.provider = this.choice;
+    if (this.apiKey) {
+      if (this.cipher) next.anthropicApiKeyEnc = await this.cipher.encrypt(this.apiKey);
+      else next.anthropicApiKey = this.apiKey;
     }
     await this.persistence.save(next);
   }

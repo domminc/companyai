@@ -42,6 +42,17 @@ export interface ClaudeStatus {
   /** .env, entered in the app, or none (demo mode). */
   source: "env" | "app" | "none";
   keyHint?: string;
+  /** What the employees run on right now. */
+  mode: "subscription" | "api" | "demo";
+  /** What the owner picked, if anything. */
+  choice: "subscription" | "api" | null;
+  /** Present where the server can use a Claude subscription (a Mac, not the cloud). */
+  subscription?: {
+    installed: boolean;
+    loggedIn?: boolean;
+    version?: string;
+    usage: { status: string; utilization?: number; window?: string; resetsAt?: string; at: string } | null;
+  };
 }
 
 export type { AutostartStatus };
@@ -65,7 +76,7 @@ export interface AuthInfo {
 /** Where the app runs decides what it offers (auto-start and "Hermes on this computer" are Mac-only). */
 export interface RuntimeInfo {
   runtime: "node" | "workers";
-  features: { autostart: boolean; localHermes: boolean; files: boolean };
+  features: { autostart: boolean; localHermes: boolean; files: boolean; subscription?: boolean };
 }
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -116,7 +127,8 @@ export const api = {
 
   runtime: () => request<RuntimeInfo>("GET", "/runtime"),
 
-  claudeStatus: () => request<ClaudeStatus>("GET", "/settings/claude"),
+  claudeStatus: (check = false) => request<ClaudeStatus>("GET", `/settings/claude${check ? "?check" : ""}`),
+  setProvider: (provider: "subscription" | "api") => request<ClaudeStatus>("PUT", "/settings/provider", { provider }),
   setClaudeKey: (apiKey: string) => request<ClaudeStatus>("PUT", "/settings/claude", { apiKey }),
   removeClaudeKey: () => request<ClaudeStatus>("DELETE", "/settings/claude"),
 

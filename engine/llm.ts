@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { describeHermesError, HermesError } from "./hermes";
 import type { AgentTool } from "./types";
 
-export const DEFAULT_MODEL = "claude-opus-5";
+export const DEFAULT_MODEL = "claude-sonnet-5";
 
 export const AVAILABLE_MODELS = [
   { id: "claude-opus-5", label: "Claude Opus 5" },

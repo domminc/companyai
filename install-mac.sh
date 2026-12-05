@@ -138,6 +138,39 @@ else
   where="$launcher"
 fi
 
+# Claude Code: the employees work through it, on the owner's Claude subscription (no API bill).
+find_claude() {
+  if command -v claude >/dev/null 2>&1; then command -v claude; return 0; fi
+  local p
+  for p in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /opt/homebrew/bin/claude /usr/local/bin/claude; do
+    [ -x "$p" ] && { echo "$p"; return 0; }
+  done
+  return 1
+}
+if [ "${COMPANYAI_SKIP_CLAUDE_CODE:-}" != "1" ]; then
+  if CLAUDE=$(find_claude); then
+    say "[+] Claude Code 가 이미 있습니다: $CLAUDE"
+  else
+    say "[+] Claude Code 를 설치합니다 (직원들이 Claude 구독으로 일하게 됩니다)..."
+    if curl -fsSL https://claude.ai/install.sh | bash; then
+      CLAUDE=$(find_claude) || CLAUDE=""
+    else
+      CLAUDE=""
+    fi
+    [ -n "$CLAUDE" ] || echo "  Claude Code 설치에 실패했습니다. 앱은 데모 모드로 켜지며, 나중에 이 명령을 다시 실행하면 됩니다."
+  fi
+  if [ -n "${CLAUDE:-}" ]; then
+    if env -u ANTHROPIC_API_KEY "$CLAUDE" auth status 2>/dev/null | grep -q '"loggedIn": *true'; then
+      echo "  Claude 계정에 로그인되어 있습니다."
+    elif (: </dev/tty) 2>/dev/null; then
+      echo "  Claude 계정으로 로그인합니다. 브라우저가 열리면 '허용'을 눌러 주세요."
+      env -u ANTHROPIC_API_KEY "$CLAUDE" auth login </dev/tty || echo "  로그인을 마치지 못했습니다. 나중에 터미널에서 'claude auth login' 을 실행해 주세요."
+    else
+      echo "  나중에 터미널에서 'claude auth login' 을 실행해 Claude 계정으로 로그인해 주세요."
+    fi
+  fi
+fi
+
 say "[4/4] 설치 완료! 지금 켭니다."
 echo "  다음부터는 ${where} 를 더블클릭하면 됩니다."
 echo "  업데이트할 때는 같은 한 줄 명령을 다시 붙여 넣으세요 (회사 데이터는 그대로 남습니다)."
