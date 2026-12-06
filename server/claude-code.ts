@@ -71,18 +71,41 @@ export function figmaStatus(bin: string | null = findClaudeCode()): FigmaStatus 
   return { added: true, connected, detail: line.split(" - ").at(-1)?.trim() };
 }
 
-/** Registers Figma in Claude Code (once) and opens the browser on this computer to sign in. */
-export function connectFigma(bin: string): { started: boolean; detail?: string } {
+/**
+ * Registers Figma in Claude Code (once) and starts the sign-in: the browser on this computer opens
+ * Figma's "allow" page. The sign-in command only works in a terminal, so it is given a pretend one
+ * (`script`). The page's address is returned too, for when the browser does not open by itself.
+ */
+export async function connectFigma(bin: string): Promise<{ started: boolean; url?: string; detail?: string }> {
   if (!figmaStatus(bin).added) {
     const add = spawnSync(bin, ["mcp", "add", "--scope", "user", "--transport", "http", "figma", FIGMA_MCP_URL], { encoding: "utf8", timeout: 30_000, cwd: homedir(), env: subscriptionEnv(process.env) });
     if (add.status !== 0) return { started: false, detail: `${add.stderr || add.stdout}`.trim().slice(0, 300) };
   }
-  // The sign-in page opens in this computer's browser; the program waits for it and then exits.
-  const child = spawn(bin, ["mcp", "login", "figma"], { cwd: homedir(), env: subscriptionEnv(process.env), stdio: "ignore", detached: true });
-  child.on("error", () => {});
+  const quoted = `'${bin.replace(/'/g, `'\\''`)}' mcp login figma`;
+  const args = process.platform === "darwin" ? ["-q", "/dev/null", bin, "mcp", "login", "figma"] : ["-qc", quoted, "/dev/null"];
+  // stdin stays open: the command waits there for a pasted address, and must not see "end of input".
+  const child = spawn("script", args, { cwd: homedir(), env: subscriptionEnv(process.env), stdio: ["pipe", "pipe", "pipe"], detached: true });
   setTimeout(() => child.kill(), 10 * 60_000).unref();
-  child.unref();
-  return { started: true };
+  return new Promise((resolve) => {
+    let out = "";
+    let done = false;
+    const finish = (result: { started: boolean; url?: string; detail?: string }) => {
+      if (done) return;
+      done = true;
+      child.unref();
+      resolve(result);
+    };
+    const read = (chunk: unknown) => {
+      out += String(chunk);
+      const url = out.match(/https:\/\/www\.figma\.com\/oauth\/[^\s\u001b\u0007]+/)?.[0];
+      if (url) finish({ started: true, url });
+    };
+    child.stdout?.on("data", read);
+    child.stderr?.on("data", read);
+    child.on("error", (err) => finish({ started: false, detail: `로그인 프로그램을 실행하지 못했습니다: ${err.message}` }));
+    child.on("close", (code) => finish(code === 0 ? { started: true } : { started: false, detail: out.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim().slice(-300) }));
+    setTimeout(() => finish({ started: true }), 8000).unref();
+  });
 }
 
 export function claudeCodeStatus(bin: string | null = findClaudeCode()): ClaudeCodeStatus {

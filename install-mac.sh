@@ -191,10 +191,22 @@ if [ "${COMPANYAI_SKIP_CLAUDE_CODE:-}" != "1" ]; then
     else
       echo "  나중에 터미널에서 'claude auth login' 을 실행해 Claude 계정으로 로그인해 주세요."
     fi
-    # Figma: registered here so the app's "피그마 연결" button only has to open the sign-in page.
+    # Figma: registered and signed in here, in a real terminal, where the sign-in is most reliable.
     if ! (cd "$HOME" && env -u ANTHROPIC_API_KEY "$CLAUDE" mcp get figma >/dev/null 2>&1); then
-      (cd "$HOME" && env -u ANTHROPIC_API_KEY "$CLAUDE" mcp add --scope user --transport http figma https://mcp.figma.com/mcp >/dev/null 2>&1) \
-        && echo "  피그마 연결을 준비했습니다. 앱의 설정 ⚙ → 피그마 연결에서 로그인하면 됩니다." || true
+      (cd "$HOME" && env -u ANTHROPIC_API_KEY "$CLAUDE" mcp add --scope user --transport http figma https://mcp.figma.com/mcp >/dev/null 2>&1) || true
+    fi
+    if (cd "$HOME" && env -u ANTHROPIC_API_KEY "$CLAUDE" mcp list 2>/dev/null | grep -i '^figma:' | grep -qi 'needs auth'); then
+      if [ "${COMPANYAI_SKIP_FIGMA:-}" != "1" ] && (: </dev/tty) 2>/dev/null; then
+        answer=""
+        read -r -p " 피그마도 지금 연결할까요? 직원이 피그마에 직접 그릴 수 있게 됩니다. [Y/n] " answer </dev/tty || true
+        case "${answer:-y}" in
+          [nN]*) echo "  건너뜁니다. 나중에 앱의 설정 ⚙ → 피그마 연결에서 할 수 있습니다." ;;
+          *)
+            echo "  브라우저가 열리면 피그마에 로그인하고 '허용'을 눌러 주세요."
+            (cd "$HOME" && env -u ANTHROPIC_API_KEY "$CLAUDE" mcp login figma </dev/tty) || echo "  피그마 연결을 마치지 못했습니다. 나중에 앱의 설정 ⚙ → 피그마 연결에서 다시 해 주세요."
+            ;;
+        esac
+      fi
     fi
   fi
 fi

@@ -37,13 +37,13 @@ export function localRoutes(router: Router, { company }: AppContext) {
   router.add(
     "POST",
     "/api/settings/figma/connect",
-    () => {
+    async () => {
       const bin = findClaudeCode();
       if (!bin) throw new EngineError("이 컴퓨터에 Claude Code가 없습니다. 설치 명령을 다시 실행해 주세요.", 409);
-      const result = connectFigma(bin);
-      if (!result.started) throw new EngineError(`피그마 연결을 시작하지 못했습니다: ${result.detail ?? ""}`, 502);
+      const result = await connectFigma(bin);
+      if (!result.started) throw new EngineError(`피그마 로그인을 시작하지 못했습니다. 터미널에서 'claude mcp login figma' 를 실행해 주세요. (${result.detail ?? ""})`, 502);
       company.note("피그마 연결을 시작했습니다. 이 컴퓨터의 브라우저에서 허용을 눌러 주세요.");
-      return { started: true };
+      return { started: true, url: result.url };
     },
     "owner",
   );

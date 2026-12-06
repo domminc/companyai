@@ -136,7 +136,7 @@ export const api = {
   connectLocalHermes: () => request<HermesGateway>("POST", "/hermes/local/connect"),
 
   figmaStatus: () => request<{ added: boolean; connected: boolean; detail?: string }>("GET", "/settings/figma"),
-  connectFigma: () => request<{ started: true }>("POST", "/settings/figma/connect"),
+  connectFigma: () => request<{ started: true; url?: string }>("POST", "/settings/figma/connect"),
 
   autostart: () => request<AutostartStatus>("GET", "/settings/autostart"),
   setAutostart: (enabled: boolean) => request<AutostartStatus>("PUT", "/settings/autostart", { enabled }),

@@ -8,6 +8,7 @@ type Status = Awaited<ReturnType<typeof api.figmaStatus>>;
 export function FigmaDialog({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const [url, setUrl] = useState<string>();
   const load = useAction();
   const connect = useAction();
 
@@ -45,6 +46,18 @@ export function FigmaDialog({ onClose }: { onClose: () => void }) {
               앞에서 해 주세요.
             </p>
             {waiting && <p className="notice-line">브라우저에서 허용을 누르면 여기가 자동으로 바뀝니다…</p>}
+            {waiting && url && (
+              <p className="small">
+                로그인 창이 안 열렸다면{" "}
+                <a href={url} target="_blank" rel="noreferrer">
+                  여기를 눌러 여세요
+                </a>{" "}
+                (Mac의 브라우저에서 열어야 합니다).
+              </p>
+            )}
+            <p className="muted small">
+              그래도 안 되면 Mac의 터미널에서 <code>claude mcp login figma</code> 를 실행하세요.
+            </p>
             <ErrorText error={connect.error} />
             <div className="row end">
               <button
@@ -52,7 +65,7 @@ export function FigmaDialog({ onClose }: { onClose: () => void }) {
                 disabled={connect.busy}
                 onClick={() =>
                   connect.run(async () => {
-                    await api.connectFigma();
+                    setUrl((await api.connectFigma()).url);
                     setWaiting(true);
                   })
                 }
